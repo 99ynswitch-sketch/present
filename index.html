@@ -2,8 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
+<meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate" />
+<meta http-equiv="pragma" content="no-cache" />
+<meta http-equiv="expires" content="0" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>Present 🎁</title>
+<title>Present 🎁 v3</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -21,6 +24,12 @@
     transition: .15s;
   }
   .reset:hover { color: #e7e9ee; border-color: #3a4458; }
+
+  .version {
+    position: fixed; bottom: 10px; right: 12px;
+    font-size: 11px; color: #55607a; letter-spacing: .04em;
+    z-index: 100;
+  }
 
   .card {
     width: min(580px, 100%);
@@ -62,18 +71,17 @@
 
   .hide { display: none !important; }
 
-  .turnbar {
+  .statusbar {
     display: flex; align-items: center; justify-content: space-between;
     gap: 12px; margin-bottom: 18px;
     padding: 12px 16px; border-radius: 12px;
     background: #0e121a; border: 1px solid #242b39;
   }
-  #turnLabel { font-weight: 600; font-size: 15px; }
-  #countdown {
+  #statusLabel { font-weight: 600; font-size: 15px; }
+  #statusIcon {
     font-variant-numeric: tabular-nums;
-    font-size: 26px; font-weight: 700; line-height: 1;
+    font-size: 22px; font-weight: 700; line-height: 1;
   }
-  #countdown.low { color: #ff8a4c; }
 
   .qnum { font-size: 12px; color: #8b93a7; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px; }
   .qtext { font-size: 19px; font-weight: 600; margin: 0 0 16px; line-height: 1.35; }
@@ -132,13 +140,14 @@
 <body>
 
 <button id="resetBtn" class="reset" title="Reset game (code 1111)">⟲</button>
+<div class="version">v3 · simultaneous race</div>
 
 <div class="card">
 
   <!-- JOIN -->
   <div id="view-join">
     <h1>Present 🎁</h1>
-    <p class="sub">Enter a username to join the race.</p>
+    <p class="sub">Enter a username to join the race. Everyone plays at the same time.</p>
     <input id="nameInput" placeholder="Username" maxlength="24" autocomplete="off" />
     <button id="joinBtn" class="primary">Join game</button>
     <p id="joinErr" class="feedback bad"></p>
@@ -146,9 +155,9 @@
 
   <!-- GAME -->
   <div id="view-game" class="hide">
-    <div class="turnbar">
-      <span id="turnLabel">…</span>
-      <span id="countdown">🎁</span>
+    <div class="statusbar">
+      <span id="statusLabel">…</span>
+      <span id="statusIcon">🎁</span>
     </div>
     <div id="questionArea"></div>
     <div id="feedback" class="feedback"></div>
@@ -299,15 +308,16 @@ async function join(name) {
   await set(ref(db, `players/${deviceId}`), { name, online: true, joinedAt: now() });
   onDisconnect(ref(db, `players/${deviceId}/online`)).set(false);
 
-  // create fresh progress only if none exists
+  // Fresh progress (no initial cooldown — you can answer Q1 immediately).
   await runTransaction(myProgressRef, (cur) => {
-    if (cur) return;                       // existing progress → resume
-    return { level: 0, name, cooldownUntil: now() + COOLDOWN_MS };
+    if (cur) return;                          // resume existing progress
+    return { level: 0, name, cooldownUntil: 0 };
   });
 
+  // Wipe any legacy turn-based fields from the old version of the game.
   await runTransaction(stateRef, (cur) => {
-    if (cur) return;
-    return { winner: null };
+    if (cur?.winner) return;                  // game already over → don't touch
+    return { winner: null };                  // clean state, no turnIndex / turnEndsAt / order
   });
 
   joined = true;
@@ -409,7 +419,7 @@ async function claimWin() {
     const winner = { id: deviceId, name: myName, at: now() };
     if (!cur) return { winner };
     if (cur.winner) return;                  // abort — someone already won
-    return { ...cur, winner };
+    return { winner };
   });
 }
 
@@ -440,24 +450,20 @@ function render() {
   const left = cooldownLeft();
   const inCooldown = left > 0;
 
-  // status bar
   if (inCooldown) {
-    $("turnLabel").textContent = "⏳ Get ready…";
-    $("countdown").textContent = Math.ceil(left / 1000);
-    $("countdown").classList.add("low");
+    $("statusLabel").textContent = "⏳ Get ready…";
+    $("statusIcon").textContent = Math.ceil(left / 1000);
   } else {
-    $("turnLabel").textContent = `🎄 Question ${myLevel + 1} of ${QUESTIONS.length}`;
-    $("countdown").textContent = "🎁";
-    $("countdown").classList.remove("low");
+    $("statusLabel").textContent = `🎄 Question ${myLevel + 1} of ${QUESTIONS.length}`;
+    $("statusIcon").textContent = "🎁";
   }
 
-  // question area
   if (inCooldown) {
     lastQKey = "cooldown";
     $("questionArea").innerHTML = `
       <div class="waiting">
         <div class="big-count">${Math.ceil(left / 1000)}</div>
-        <p>seconds until you can answer</p>
+        <p>seconds until you can answer again</p>
         <p class="sub" style="margin:0">Wrong answers send you back to question 1.</p>
       </div>`;
   } else {
@@ -468,7 +474,6 @@ function render() {
     }
   }
 
-  // players list
   const ids = Object.keys(players);
   $("queueLine").innerHTML = "Playing: " + ids.map((id) => {
     const cls = id === deviceId ? "pill you" : "pill";
@@ -535,15 +540,13 @@ async function resetGame() {
   const prog = pr.val() || {};
   const updates = {};
 
-  // remove progress for people no longer in the game
   Object.keys(prog).forEach((id) => { if (!pl[id]) updates[`progress/${id}`] = null; });
 
-  // reset progress for every current player
   Object.keys(pl).forEach((id) => {
     updates[`progress/${id}`] = {
       level: 0,
       name: pl[id].name || "?",
-      cooldownUntil: now() + COOLDOWN_MS
+      cooldownUntil: 0
     };
   });
 
