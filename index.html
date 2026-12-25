@@ -1,1 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Present</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100dvh; display: grid; place-items: center;
+    background: #0b0d12; color: #e7e9ee; padding: 20px;
+    font: 16px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  }
+  .card { width: min(560px, 100%); background: #141821; border: 1px solid #242b39;
+          border-radius: 16px; padding: 24px; }
+  h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: -.02em; }
+  .sub { color: #8b93a7; font-size: 14px; margin: 0 0 20px; }
+  input { width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid #2a3142;
+          background: #0e121a; color: inherit; font-size: 16px; }
+  button { width: 100%; margin-top: 12px; padding: 13px 16px; border-radius: 10px; border: 0;
+           background: #4f7cff; color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.ghost { background: #1d2432; color: #c3cadb; font-weight: 500; }
+  .turn { text-align: center; padding: 18px 0; }
+  .big { font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
+  .count { font-variant-numeric: tabular-nums; font-size: 46px; font-weight: 700; line-height: 1.1; }
+  .muted { color: #8b93a7; font-size: 14px; }
+  .hide { display: none !important; }
+  .winner { text-align: center; }
+  .winner .name { font-size: clamp(32px, 9vw, 60px); font-weight: 800; letter-spacing: -.03em;
+                  background: linear-gradient(90deg, #4f7cff, #a855f7);
+                  -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .queue { margin-top: 16px; font-size: 13px; color: #8b93a7; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px;
+          background: #1d2432; margin: 2px 4px 2px 0; }
+  .pill.you { background: #26325a; color: #b9c8ff; }
+</style>
+</head>
+<body>
+<div class="card">
 
+  <!-- ---------- JOIN ---------- -->
+  <div id="view-join">
+    <h1>Present</h1>
+    <p class="sub">Pick a username to enter the queue.</p>
+    <input id="nameInput" placeholder="Username" maxlength="24" autocomplete="off" />
+    <button id="joinBtn">Join</button>
+  </div>
+
+  <!-- ---------- GAME ---------- -->
+  <div id="view-game" class="hide">
+    <h1>Present</h1>
+    <p class="sub" id="playersLine"></p>
+
+    <div class="turn">
+      <div id="turnLabel" class="big">Waiting…</div>
+      <div id="countdown" class="count">30</div>
+      <div class="muted" id="turnHint">seconds left</div>
+    </div>
+
+    <!-- ▼▼ Your game goes here ▼▼ -->
+    <button id="winBtn" disabled>I won! 🏆</button>
+    <!-- ▲▲ Your game goes here ▲▲ -->
+
+    <button id="leaveBtn" class="ghost">Leave</button>
+    <div class="queue" id="queueLine"></div>
+  </div>
+
+  <!-- ---------- WINNER ---------- -->
+  <div id="view-winner" class="hide winner">
+    <p class="sub">Game over</p>
+    <div class="name" id="winnerName">—</div>
+    <p class="muted">wins 🏆</p>
+  </div>
+
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+  getDatabase, ref, set, update, remove, onValue, onDisconnect, runTransaction, serverTimestamp
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+/* ======================= CONFIG ======================= */
+const firebaseConfig = {
+  apiKey:            "YOUR_API_KEY",
+  authDomain:        "YOUR_PROJECT.firebaseapp.com",
+  databaseURL:       "https://YOUR_PROJECT-default-rtdb.firebaseio.com",
+  projectId:         "YOUR_PROJECT",
+  storageBucket:     "YOUR_PROJECT.appspot.com",
+  messagingSenderId: "000000000000",
+  appId:             "1:000000000000:web:xxxxxxxxxxxx"
+};
+
+const TURN_MS = 30_000;
+
+const app = initializeApp(firebaseConfig);
+const db  = getDatabase(app);
+const stateRef   = ref(db, "state");
+const playersRef = ref(db, "players");
+const $ = (id) => document.getElementById(id);
+
+/* ======================= IDENTITY ======================= */
+const deviceId = (() => {
+  let id = localStorage.getItem("present:deviceId");
+  if (!id) {
+    id = (crypto.randomUUID?.() ??
+          "d" + Math.random().toString(36).slice(2) + Date.now().toString(36));
+    localStorage.setItem("present:deviceId", id);
+  }
+  return id;
+})();
+
+let myName = localStorage.getItem("present:name") || "";
+let joined = false;
+
+/* ======================= SERVER CLOCK ======================= */
+let serverOffset = 0;
+onValue(ref(db, ".info/serverTimeOffset"), (s) => { serverOffset = s.val() || 0; });
+const now = () => Date.now() + serverOffset;
+
+/* ======================= LIVE STATE ======================= */
+let state   = null;
+let players = {};
+
+onValue(stateRef,   (s) => { state = s.val(); render(); });
+onValue(playersRef, (s) => { players = s.val() || {}; render(); });
+
+/* ======================= JOIN ======================= */
+async function join(name) {
+  await set(ref(db, `players/${deviceId}`), {
+    name,
+    online: true,
+    joinedAt: serverTimestamp()
+  });
+
+  onDisconnect(ref(db, `players/${deviceId}/online`)).set(false);
+
+  await runTransaction(stateRef, (cur) => {
+    const t = now();
+    if (!cur) {
+      return { order: [deviceId], turnIndex: 0, turnEndsAt: t + TURN_MS, winner: null };
+    }
+    if (cur.winner) return;                     // game over → abort, no write
+    const order = Array.isArray(cur.order) ? cur.order : [];
+    if (!order.includes(deviceId)) order.push(deviceId);
+    const next = { ...cur, order };
+    if (order.length === 1) { next.turnIndex = 0; next.turnEndsAt = t + TURN_MS; }
+    return next;
+  });
+
+  joined = true;
+  render();
+}
+
+$("joinBtn").addEventListener("click", async () => {
+  const raw = $("nameInput").value.trim().slice(0, 24);
+  myName = raw || ("Player-" + deviceId.slice(0, 4));
+  localStorage.setItem("present:name", myName);
+  $("joinBtn").disabled = true;
+  try {
+    await join(myName);
+  } catch (e) {
+    console.error(e);
+    alert("Could not join: " + e.message);
+    $("joinBtn").disabled = false;
+  }
+});
+
+$("nameInput").value = myName;
+if (myName) $("joinBtn").click();   // auto-rejoin on reload
+
+/* ======================= RECONNECT ======================= */
+onValue(ref(db, ".info/connected"), (snap) => {
+  if (snap.val() === true && joined) {
+    set(ref(db, `players/${deviceId}/online`), true);
+    onDisconnect(ref(db, `players/${deviceId}/online`)).set(false);
+  }
+});
+
+/* ======================= TURN LOOP ======================= */
+let advancing = false;
+
+setInterval(() => {
+  if (!joined || !state || state.winner) return;
+  if (now() >= (state.turnEndsAt || 0)) advanceTurn();
+}, 250);
+
+async function advanceTurn() {
+  if (advancing) return;
+  advancing = true;
+  try {
+    const active = (state.order || []).filter((id) => players[id]?.online !== false);
+    const order  = active.length ? active : (state.order || []);
+
+    await runTransaction(stateRef, (cur) => {
+      if (!cur) return cur;
+      if (cur.winner) return;                       // aborted
+      if (now() < (cur.turnEndsAt || 0)) return cur; // someone else advanced
+      const nextIndex = order.length ? ((cur.turnIndex + 1) % order.length) : 0;
+      return { ...cur, order, turnIndex: nextIndex, turnEndsAt: now() + TURN_MS };
+    });
+  } finally {
+    advancing = false;
+  }
+}
+
+/* ======================= WIN ======================= */
+async function claimWin() {
+  const res = await runTransaction(stateRef, (cur) => {
+    if (!cur) return cur;
+    if (cur.winner) return;                         // already won → abort
+    const current = cur.order?.[cur.turnIndex];
+    if (current !== deviceId) return;               // not your turn → abort
+    return { ...cur, winner: { id: deviceId, name: myName, at: now() } };
+  });
+  return res.committed;
+}
+
+$("winBtn").addEventListener("click", async () => {
+  $("winBtn").disabled = true;
+  const ok = await claimWin();
+  if (!ok) render();
+});
+
+/* ======================= LEAVE ======================= */
+$("leaveBtn").addEventListener("click", async () => {
+  await runTransaction(stateRef, (cur) => {
+    if (!cur || cur.winner) return cur;
+    const order = (cur.order || []).filter((id) => id !== deviceId);
+    let idx = cur.turnIndex;
+    if (idx >= order.length) idx = 0;
+    return { ...cur, order, turnIndex: idx, turnEndsAt: now() + TURN_MS };
+  });
+  await remove(ref(db, `players/${deviceId}`));
+  joined = false;
+  localStorage.removeItem("present:name");
+  $("nameInput").value = "";
+  $("joinBtn").disabled = false;
+  $("view-game").classList.add("hide");
+  $("view-join").classList.remove("hide");
+});
+
+/* ======================= RENDER ======================= */
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function render() {
+  const won = state?.winner;
+
+  $("view-join").classList.toggle("hide", joined || !!won);
+  $("view-game").classList.toggle("hide", !joined || !!won);
+  $("view-winner").classList.toggle("hide", !won);
+
+  if (won) {
+    $("winnerName").textContent = won.name || "Unknown";
+    return;
+  }
+  if (!joined) return;
+
+  const order = state?.order || [];
+  const currentId = order[state?.turnIndex ?? 0];
+  const currentName = players[currentId]?.name || "—";
+  const isMyTurn = currentId === deviceId;
+
+  $("turnLabel").textContent = isMyTurn ? "YOUR TURN" : `${currentName}'s turn`;
+  $("turnHint").textContent  = isMyTurn ? "seconds left — make your move" : "seconds left";
+  $("winBtn").disabled = !isMyTurn;
+
+  const msLeft = Math.max(0, (state?.turnEndsAt || 0) - now());
+  $("countdown").textContent = Math.ceil(msLeft / 1000);
+
+  $("playersLine").textContent =
+    `${order.length} player${order.length === 1 ? "" : "s"} in the queue`;
+
+  $("queueLine").innerHTML = "Queue: " + order.map((id) =>
+    `<span class="pill${id === deviceId ? " you" : ""}">${
+      esc(players[id]?.name || "?")}${id === deviceId ? " (you)" : ""}</span>`
+  ).join("");
+}
+
+// keep the countdown ticking
+setInterval(render, 200);
+</script>
+</body>
+</html>
