@@ -73,7 +73,7 @@
     font-variant-numeric: tabular-nums;
     font-size: 26px; font-weight: 700; line-height: 1;
   }
-  #countdown.low { color: #ff5c5c; }
+  #countdown.low { color: #ff8a4c; }
 
   .qnum { font-size: 12px; color: #8b93a7; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px; }
   .qtext { font-size: 19px; font-weight: 600; margin: 0 0 16px; line-height: 1.35; }
@@ -86,13 +86,16 @@
   .feedback.good { color: #4ade80; }
   .feedback.bad { color: #ff6b6b; }
 
-  .waiting { text-align: center; padding: 30px 0; }
-  .spinner {
-    width: 34px; height: 34px; margin: 0 auto 16px;
-    border: 3px solid #242b39; border-top-color: #4f7cff;
-    border-radius: 50%; animation: spin 1s linear infinite;
+  .waiting { text-align: center; padding: 24px 0; }
+  .big-count {
+    font-size: 64px; font-weight: 800;
+    font-variant-numeric: tabular-nums; line-height: 1;
+    background: linear-gradient(90deg, #4f7cff, #a855f7);
+    -webkit-background-clip: text; background-clip: text;
+    color: transparent;
+    margin-bottom: 10px;
   }
-  @keyframes spin { to { transform: rotate(360deg); } }
+  .waiting p { margin: 4px 0; }
 
   .queue { margin-top: 16px; font-size: 13px; color: #8b93a7; }
   .pill {
@@ -100,7 +103,6 @@
     background: #1d2432; margin: 3px 5px 3px 0;
   }
   .pill.you { background: #26325a; color: #b9c8ff; }
-  .pill.turn { background: #2a4a2a; color: #8ef0a0; }
 
   #view-winner { text-align: center; padding: 20px 0; }
   .crown {
@@ -136,7 +138,7 @@
   <!-- JOIN -->
   <div id="view-join">
     <h1>Present 🎁</h1>
-    <p class="sub">Enter a username to join the queue.</p>
+    <p class="sub">Enter a username to join the race.</p>
     <input id="nameInput" placeholder="Username" maxlength="24" autocomplete="off" />
     <button id="joinBtn" class="primary">Join game</button>
     <p id="joinErr" class="feedback bad"></p>
@@ -146,7 +148,7 @@
   <div id="view-game" class="hide">
     <div class="turnbar">
       <span id="turnLabel">…</span>
-      <span id="countdown">30</span>
+      <span id="countdown">🎁</span>
     </div>
     <div id="questionArea"></div>
     <div id="feedback" class="feedback"></div>
@@ -167,7 +169,7 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
-  getDatabase, ref, set, remove, onValue, onDisconnect,
+  getDatabase, ref, set, remove, update, onValue, onDisconnect,
   runTransaction, get
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
@@ -185,8 +187,8 @@ const firebaseConfig = {
   measurementId: "G-0XHJ9NG0HS"
 };
 
-const TURN_MS    = 30_000;
-const RESET_CODE = "1111";
+const COOLDOWN_MS = 10_000;
+const RESET_CODE  = "1111";
 
 /* ============================================================
    2. QUESTIONS
@@ -253,18 +255,19 @@ const deviceId = (() => {
   return id;
 })();
 
-let myName   = localStorage.getItem("present:name") || "";
-let joined   = false;
-let myLevel  = 0;
-let lastQKey = null;
+let myName    = localStorage.getItem("present:name") || "";
+let joined    = false;
+let myLevel   = 0;
+let myProgress = null;
+let lastQKey  = null;
 let answering = false;
-let advancing = false;
 let flashTimer = null;
 
 const app = initializeApp(firebaseConfig);
 const db  = getDatabase(app);
 const stateRef      = ref(db, "state");
 const playersRef    = ref(db, "players");
+const progressRef   = ref(db, "progress");
 const myProgressRef = ref(db, `progress/${deviceId}`);
 
 let state = null;
@@ -272,9 +275,13 @@ let players = {};
 let serverOffset = 0;
 
 onValue(ref(db, ".info/serverTimeOffset"), (s) => { serverOffset = s.val() || 0; });
-onValue(stateRef,   (s) => { state   = s.val();        render(); });
-onValue(playersRef, (s) => { players = s.val() || {};  render(); });
-onValue(myProgressRef, (s) => { myLevel = s.val()?.level ?? 0; render(); });
+onValue(stateRef,   (s) => { state = s.val(); render(); });
+onValue(playersRef, (s) => { players = s.val() || {}; render(); });
+onValue(myProgressRef, (s) => {
+  myProgress = s.val();
+  myLevel = myProgress?.level ?? 0;
+  render();
+});
 
 onValue(ref(db, ".info/connected"), (snap) => {
   if (snap.val() === true && joined) {
@@ -292,17 +299,15 @@ async function join(name) {
   await set(ref(db, `players/${deviceId}`), { name, online: true, joinedAt: now() });
   onDisconnect(ref(db, `players/${deviceId}/online`)).set(false);
 
+  // create fresh progress only if none exists
+  await runTransaction(myProgressRef, (cur) => {
+    if (cur) return;                       // existing progress → resume
+    return { level: 0, name, cooldownUntil: now() + COOLDOWN_MS };
+  });
+
   await runTransaction(stateRef, (cur) => {
-    const t = now();
-    if (!cur) {
-      return { order: [deviceId], turnIndex: 0, turnEndsAt: t + TURN_MS, winner: null };
-    }
-    if (cur.winner) return;
-    const order = Array.isArray(cur.order) ? [...cur.order] : [];
-    if (!order.includes(deviceId)) order.push(deviceId);
-    const next = { ...cur, order };
-    if (order.length === 1) { next.turnIndex = 0; next.turnEndsAt = t + TURN_MS; }
-    return next;
+    if (cur) return;
+    return { winner: null };
   });
 
   joined = true;
@@ -326,17 +331,10 @@ $("joinBtn").addEventListener("click", async () => {
 });
 
 $("leaveBtn").addEventListener("click", async () => {
-  await runTransaction(stateRef, (cur) => {
-    if (!cur || cur.winner) return cur;
-    const order = (cur.order || []).filter((id) => id !== deviceId);
-    let idx = cur.turnIndex ?? 0;
-    if (idx >= order.length) idx = 0;
-    return { ...cur, order, turnIndex: idx, turnEndsAt: now() + TURN_MS };
-  });
   await remove(ref(db, `players/${deviceId}`));
   await remove(myProgressRef);
 
-  joined = false; myLevel = 0; lastQKey = null;
+  joined = false; myLevel = 0; myProgress = null; lastQKey = null;
   localStorage.removeItem("present:name");
   $("nameInput").value = "";
   $("joinBtn").disabled = false;
@@ -344,45 +342,7 @@ $("leaveBtn").addEventListener("click", async () => {
 });
 
 /* ============================================================
-   5. TURN LOOP
-   ============================================================ */
-setInterval(() => {
-  if (!joined || !state || state.winner) return;
-  if (now() >= (state.turnEndsAt || 0)) advanceTurn();
-}, 250);
-
-async function advanceTurn() {
-  if (advancing) return;
-  advancing = true;
-  try {
-    await runTransaction(stateRef, (cur) => {
-      if (!cur || cur.winner) return;
-      if (now() < (cur.turnEndsAt || 0)) return;
-      const order = cur.order || [];
-      if (!order.length) return { ...cur, turnIndex: 0, turnEndsAt: now() + TURN_MS };
-
-      let nextIdx = cur.turnIndex ?? 0;
-      for (let step = 1; step <= order.length; step++) {
-        const i = ((cur.turnIndex ?? 0) + step) % order.length;
-        if (players[order[i]]?.online !== false) { nextIdx = i; break; }
-      }
-      return { ...cur, turnIndex: nextIdx, turnEndsAt: now() + TURN_MS };
-    });
-  } finally {
-    advancing = false;
-  }
-}
-
-function isMyTurnNow() {
-  if (!state || state.winner) return false;
-  const order = state.order || [];
-  if (!order.length) return false;
-  const idx = (state.turnIndex ?? 0) % order.length;
-  return order[idx] === deviceId;
-}
-
-/* ============================================================
-   6. ANSWERING
+   5. ANSWERING
    ============================================================ */
 function checkAnswer(q, raw) {
   const val = String(raw ?? "").trim();
@@ -397,42 +357,64 @@ function checkAnswer(q, raw) {
   return (q.correct || []).includes(val);
 }
 
+function cooldownLeft() {
+  if (myLevel !== 0) return 0;
+  return Math.max(0, (myProgress?.cooldownUntil || 0) - now());
+}
+
 async function handleAnswer(raw) {
   if (answering) return;
-  if (!isMyTurnNow()) { flash("It's not your turn!", "bad"); return; }
+  if (state?.winner) return;
+
+  const left = cooldownLeft();
+  if (left > 0) {
+    flash(`⏳ Wait ${Math.ceil(left / 1000)}s — you can't answer yet!`, "bad");
+    return;
+  }
 
   const q = QUESTIONS[myLevel];
   if (!q) return;
 
   if (!checkAnswer(q, raw)) {
-    flash("❌ Not quite — try again!", "bad");
+    answering = true;
+    flash("❌ Wrong — back to the start! 10s cooldown.", "bad");
+    await set(myProgressRef, {
+      level: 0,
+      name: myName,
+      cooldownUntil: now() + COOLDOWN_MS
+    });
+    answering = false;
+    lastQKey = null;
+    render();
     return;
   }
 
   answering = true;
   flash("✅ Correct!", "good");
-
-  await new Promise((r) => setTimeout(r, 650));
+  await new Promise((r) => setTimeout(r, 450));
 
   const newLevel = myLevel + 1;
-  await set(myProgressRef, { level: newLevel, name: myName });
-  answering = false;
-
   if (newLevel >= QUESTIONS.length) {
     await claimWin();
+  } else {
+    await set(myProgressRef, { level: newLevel, name: myName, cooldownUntil: 0 });
   }
+  answering = false;
+  lastQKey = null;
+  render();
 }
 
 async function claimWin() {
   await runTransaction(stateRef, (cur) => {
-    if (!cur) return cur;
-    if (cur.winner) return;
-    return { ...cur, winner: { id: deviceId, name: myName, at: now() } };
+    const winner = { id: deviceId, name: myName, at: now() };
+    if (!cur) return { winner };
+    if (cur.winner) return;                  // abort — someone already won
+    return { ...cur, winner };
   });
 }
 
 /* ============================================================
-   7. RENDER
+   6. RENDER
    ============================================================ */
 function flash(msg, type) {
   const el = $("feedback");
@@ -455,50 +437,52 @@ function render() {
   }
   if (!joined) return;
 
-  const order = state?.order || [];
-  const idx = order.length ? (state?.turnIndex ?? 0) % order.length : 0;
-  const currentId = order[idx];
-  const currentName = players[currentId]?.name || "—";
-  const myTurn = currentId === deviceId;
+  const left = cooldownLeft();
+  const inCooldown = left > 0;
 
-  $("turnLabel").textContent = myTurn
-    ? "🟢 YOUR TURN"
-    : `⏳ ${currentName}'s turn`;
+  // status bar
+  if (inCooldown) {
+    $("turnLabel").textContent = "⏳ Get ready…";
+    $("countdown").textContent = Math.ceil(left / 1000);
+    $("countdown").classList.add("low");
+  } else {
+    $("turnLabel").textContent = `🎄 Question ${myLevel + 1} of ${QUESTIONS.length}`;
+    $("countdown").textContent = "🎁";
+    $("countdown").classList.remove("low");
+  }
 
-  const msLeft = Math.max(0, (state?.turnEndsAt || 0) - now());
-  const cd = $("countdown");
-  cd.textContent = Math.ceil(msLeft / 1000);
-  cd.classList.toggle("low", msLeft <= 5000 && myTurn);
+  // question area
+  if (inCooldown) {
+    lastQKey = "cooldown";
+    $("questionArea").innerHTML = `
+      <div class="waiting">
+        <div class="big-count">${Math.ceil(left / 1000)}</div>
+        <p>seconds until you can answer</p>
+        <p class="sub" style="margin:0">Wrong answers send you back to question 1.</p>
+      </div>`;
+  } else {
+    const key = `q${myLevel}`;
+    if (key !== lastQKey) {
+      lastQKey = key;
+      renderQuestion();
+    }
+  }
 
-  $("queueLine").innerHTML = "Queue: " + order.map((id) => {
-    const cls = id === deviceId ? "pill you" : (id === currentId ? "pill turn" : "pill");
+  // players list
+  const ids = Object.keys(players);
+  $("queueLine").innerHTML = "Playing: " + ids.map((id) => {
+    const cls = id === deviceId ? "pill you" : "pill";
     return `<span class="${cls}">${esc(players[id]?.name || "?")}${
       id === deviceId ? " (you)" : ""}</span>`;
   }).join("");
-
-  const key = `${myLevel}|${myTurn}|${currentId}`;
-  if (key !== lastQKey) {
-    lastQKey = key;
-    renderQuestion(myTurn, currentName);
-  }
 }
 
-function renderQuestion(myTurn, currentName) {
+function renderQuestion() {
   const area = $("questionArea");
   const q = QUESTIONS[myLevel];
 
   if (!q) {
-    area.innerHTML = `<p class="sub" style="margin:0">You finished all the questions! 🎉</p>`;
-    return;
-  }
-
-  if (!myTurn) {
-    area.innerHTML = `
-      <div class="waiting">
-        <div class="spinner"></div>
-        <p>Waiting for <b>${esc(currentName)}</b>'s turn…</p>
-        <p class="sub" style="margin:0">You get 30 seconds when it's your turn.</p>
-      </div>`;
+    area.innerHTML = `<p class="sub" style="margin:0">You finished! 🎉</p>`;
     return;
   }
 
@@ -534,7 +518,7 @@ function renderQuestion(myTurn, currentName) {
 }
 
 /* ============================================================
-   8. RESET (code 1111)
+   7. RESET (code 1111)
    ============================================================ */
 $("resetBtn").addEventListener("click", async () => {
   const code = prompt("Enter reset code:");
@@ -544,34 +528,36 @@ $("resetBtn").addEventListener("click", async () => {
 });
 
 async function resetGame() {
-  const [ps, ss] = await Promise.all([get(playersRef), get(stateRef)]);
+  await set(stateRef, { winner: null });
+
+  const [ps, pr] = await Promise.all([get(playersRef), get(progressRef)]);
   const pl = ps.val() || {};
-  const cur = ss.val() || {};
+  const prog = pr.val() || {};
+  const updates = {};
 
-  const order = (cur.order || []).filter((id) => pl[id]);
-  Object.keys(pl).forEach((id) => { if (!order.includes(id)) order.push(id); });
+  // remove progress for people no longer in the game
+  Object.keys(prog).forEach((id) => { if (!pl[id]) updates[`progress/${id}`] = null; });
 
-  await set(stateRef, {
-    order,
-    turnIndex: 0,
-    turnEndsAt: now() + TURN_MS,
-    winner: null
+  // reset progress for every current player
+  Object.keys(pl).forEach((id) => {
+    updates[`progress/${id}`] = {
+      level: 0,
+      name: pl[id].name || "?",
+      cooldownUntil: now() + COOLDOWN_MS
+    };
   });
 
-  await remove(ref(db, "progress"));
+  if (Object.keys(updates).length) await update(ref(db), updates);
 
   lastQKey = null;
-  myLevel = 0;
   render();
 }
 
 /* ============================================================
-   9. AUTO-REJOIN
+   8. AUTO-REJOIN + TICK
    ============================================================ */
 $("nameInput").value = myName;
-if (myName) {
-  $("joinBtn").click();
-}
+if (myName) $("joinBtn").click();
 
 setInterval(render, 200);
 </script>
