@@ -62,7 +62,6 @@
 
   .hide { display: none !important; }
 
-  /* game */
   .turnbar {
     display: flex; align-items: center; justify-content: space-between;
     gap: 12px; margin-bottom: 18px;
@@ -103,7 +102,6 @@
   .pill.you { background: #26325a; color: #b9c8ff; }
   .pill.turn { background: #2a4a2a; color: #8ef0a0; }
 
-  /* winner */
   #view-winner { text-align: center; padding: 20px 0; }
   .crown {
     font-size: 64px; line-height: 1;
@@ -127,14 +125,6 @@
     word-break: break-word;
   }
   .wsub { color: #8b93a7; font-size: 15px; margin-top: 18px; }
-
-  /* setup */
-  .steps { padding-left: 20px; font-size: 14px; color: #c3cadb; }
-  .steps li { margin-bottom: 8px; }
-  code {
-    background: #0e121a; padding: 2px 6px; border-radius: 5px;
-    font-size: 13px; color: #b9c8ff;
-  }
 </style>
 </head>
 <body>
@@ -142,19 +132,6 @@
 <button id="resetBtn" class="reset" title="Reset game (code 1111)">⟲</button>
 
 <div class="card">
-
-  <!-- SETUP -->
-  <div id="view-setup" class="hide">
-    <h1>⚙️ Firebase setup needed</h1>
-    <p class="sub">This game needs a free Firebase Realtime Database to sync devices.</p>
-    <ol class="steps">
-      <li>Go to <b>console.firebase.google.com</b> and create a project.</li>
-      <li>Build → <b>Realtime Database</b> → Create → start in <b>test mode</b>.</li>
-      <li>Project settings ⚙ → <b>Your apps</b> → Web app → copy the config.</li>
-      <li>Paste it into <code>firebaseConfig</code> at the top of the script.</li>
-      <li>Save and reload this page.</li>
-    </ol>
-  </div>
 
   <!-- JOIN -->
   <div id="view-join">
@@ -195,16 +172,17 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
 /* ============================================================
-   1. PASTE YOUR FIREBASE CONFIG HERE
+   1. FIREBASE CONFIG
    ============================================================ */
 const firebaseConfig = {
-  apiKey:            "YOUR_API_KEY",
-  authDomain:        "YOUR_PROJECT.firebaseapp.com",
-  databaseURL:       "https://YOUR_PROJECT-default-rtdb.firebaseio.com",
-  projectId:         "YOUR_PROJECT",
-  storageBucket:     "YOUR_PROJECT.appspot.com",
-  messagingSenderId: "000000000000",
-  appId:             "1:000000000000:web:xxxxxxxxxxxx"
+  apiKey: "AIzaSyAAt8aZFH4KhtaFzCvPZIPODNJ--pc7X28",
+  authDomain: "cuzzo1n.firebaseapp.com",
+  databaseURL: "https://cuzzo1n-default-rtdb.firebaseio.com",
+  projectId: "cuzzo1n",
+  storageBucket: "cuzzo1n.firebasestorage.app",
+  messagingSenderId: "954741834518",
+  appId: "1:954741834518:web:da5d60433fbed45799c637",
+  measurementId: "G-0XHJ9NG0HS"
 };
 
 const TURN_MS    = 30_000;
@@ -218,7 +196,7 @@ const QUESTIONS = [
     text: "What day is it?",
     type: "choice",
     options: ["Christmas", "Dec 25th"],
-    correct: ["Christmas", "Dec 25th"]        // both are right
+    correct: ["Christmas", "Dec 25th"]
   },
   {
     text: "Is Christmas about Jesus or presents?",
@@ -235,7 +213,7 @@ const QUESTIONS = [
   {
     text: "Wow, pick an animal 🐾",
     type: "text",
-    any: true,                                  // no wrong answer
+    any: true,
     placeholder: "Type any animal…"
   },
   {
@@ -265,9 +243,6 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-const CONFIGURED = !JSON.stringify(firebaseConfig).includes("YOUR_");
-
-/* device identity (persists across reloads) */
 const deviceId = (() => {
   let id = localStorage.getItem("present:deviceId");
   if (!id) {
@@ -286,42 +261,32 @@ let answering = false;
 let advancing = false;
 let flashTimer = null;
 
-let app, db, stateRef, playersRef, myProgressRef;
+const app = initializeApp(firebaseConfig);
+const db  = getDatabase(app);
+const stateRef      = ref(db, "state");
+const playersRef    = ref(db, "players");
+const myProgressRef = ref(db, `progress/${deviceId}`);
+
 let state = null;
 let players = {};
 let serverOffset = 0;
 
-/* ============================================================
-   4. FIREBASE INIT
-   ============================================================ */
-if (CONFIGURED) {
-  app = initializeApp(firebaseConfig);
-  db  = getDatabase(app);
+onValue(ref(db, ".info/serverTimeOffset"), (s) => { serverOffset = s.val() || 0; });
+onValue(stateRef,   (s) => { state   = s.val();        render(); });
+onValue(playersRef, (s) => { players = s.val() || {};  render(); });
+onValue(myProgressRef, (s) => { myLevel = s.val()?.level ?? 0; render(); });
 
-  stateRef      = ref(db, "state");
-  playersRef    = ref(db, "players");
-  myProgressRef = ref(db, `progress/${deviceId}`);
-
-  onValue(ref(db, ".info/serverTimeOffset"), (s) => { serverOffset = s.val() || 0; });
-  onValue(stateRef,   (s) => { state   = s.val();        render(); });
-  onValue(playersRef, (s) => { players = s.val() || {};  render(); });
-  onValue(myProgressRef, (s) => { myLevel = s.val()?.level ?? 0; render(); });
-
-  onValue(ref(db, ".info/connected"), (snap) => {
-    if (snap.val() === true && joined) {
-      set(ref(db, `players/${deviceId}/online`), true);
-      onDisconnect(ref(db, `players/${deviceId}/online`)).set(false);
-    }
-  });
-} else {
-  $("view-setup").classList.remove("hide");
-  $("view-join").classList.add("hide");
-}
+onValue(ref(db, ".info/connected"), (snap) => {
+  if (snap.val() === true && joined) {
+    set(ref(db, `players/${deviceId}/online`), true);
+    onDisconnect(ref(db, `players/${deviceId}/online`)).set(false);
+  }
+});
 
 const now = () => Date.now() + serverOffset;
 
 /* ============================================================
-   5. JOIN / LEAVE
+   4. JOIN / LEAVE
    ============================================================ */
 async function join(name) {
   await set(ref(db, `players/${deviceId}`), { name, online: true, joinedAt: now() });
@@ -332,7 +297,7 @@ async function join(name) {
     if (!cur) {
       return { order: [deviceId], turnIndex: 0, turnEndsAt: t + TURN_MS, winner: null };
     }
-    if (cur.winner) return;                    // abort — game is over
+    if (cur.winner) return;
     const order = Array.isArray(cur.order) ? [...cur.order] : [];
     if (!order.includes(deviceId)) order.push(deviceId);
     const next = { ...cur, order };
@@ -346,7 +311,6 @@ async function join(name) {
 }
 
 $("joinBtn").addEventListener("click", async () => {
-  if (!CONFIGURED) return;
   const raw = $("nameInput").value.trim().slice(0, 24);
   myName = raw || ("Player-" + deviceId.slice(0, 4));
   localStorage.setItem("present:name", myName);
@@ -362,10 +326,8 @@ $("joinBtn").addEventListener("click", async () => {
 });
 
 $("leaveBtn").addEventListener("click", async () => {
-  if (!CONFIGURED) return;
   await runTransaction(stateRef, (cur) => {
-    if (!cur) return cur;
-    if (cur.winner) return cur;
+    if (!cur || cur.winner) return cur;
     const order = (cur.order || []).filter((id) => id !== deviceId);
     let idx = cur.turnIndex ?? 0;
     if (idx >= order.length) idx = 0;
@@ -382,10 +344,10 @@ $("leaveBtn").addEventListener("click", async () => {
 });
 
 /* ============================================================
-   6. TURN LOOP
+   5. TURN LOOP
    ============================================================ */
 setInterval(() => {
-  if (!CONFIGURED || !joined || !state || state.winner) return;
+  if (!joined || !state || state.winner) return;
   if (now() >= (state.turnEndsAt || 0)) advanceTurn();
 }, 250);
 
@@ -394,8 +356,8 @@ async function advanceTurn() {
   advancing = true;
   try {
     await runTransaction(stateRef, (cur) => {
-      if (!cur || cur.winner) return;              // abort
-      if (now() < (cur.turnEndsAt || 0)) return;   // someone else advanced
+      if (!cur || cur.winner) return;
+      if (now() < (cur.turnEndsAt || 0)) return;
       const order = cur.order || [];
       if (!order.length) return { ...cur, turnIndex: 0, turnEndsAt: now() + TURN_MS };
 
@@ -420,7 +382,7 @@ function isMyTurnNow() {
 }
 
 /* ============================================================
-   7. ANSWERING
+   6. ANSWERING
    ============================================================ */
 function checkAnswer(q, raw) {
   const val = String(raw ?? "").trim();
@@ -450,7 +412,7 @@ async function handleAnswer(raw) {
   answering = true;
   flash("✅ Correct!", "good");
 
-  await new Promise((r) => setTimeout(r, 650));   // brief pause for the flash
+  await new Promise((r) => setTimeout(r, 650));
 
   const newLevel = myLevel + 1;
   await set(myProgressRef, { level: newLevel, name: myName });
@@ -464,13 +426,13 @@ async function handleAnswer(raw) {
 async function claimWin() {
   await runTransaction(stateRef, (cur) => {
     if (!cur) return cur;
-    if (cur.winner) return;                      // abort — someone already won
+    if (cur.winner) return;
     return { ...cur, winner: { id: deviceId, name: myName, at: now() } };
   });
 }
 
 /* ============================================================
-   8. RENDER
+   7. RENDER
    ============================================================ */
 function flash(msg, type) {
   const el = $("feedback");
@@ -481,8 +443,6 @@ function flash(msg, type) {
 }
 
 function render() {
-  if (!CONFIGURED) return;
-
   const won = state?.winner;
 
   $("view-join").classList.toggle("hide", joined || !!won);
@@ -574,10 +534,9 @@ function renderQuestion(myTurn, currentName) {
 }
 
 /* ============================================================
-   9. RESET (code 1111)
+   8. RESET (code 1111)
    ============================================================ */
 $("resetBtn").addEventListener("click", async () => {
-  if (!CONFIGURED) { alert("Firebase is not configured yet."); return; }
   const code = prompt("Enter reset code:");
   if (code === null) return;
   if (code.trim() !== RESET_CODE) { alert("Wrong code."); return; }
@@ -607,14 +566,13 @@ async function resetGame() {
 }
 
 /* ============================================================
-   10. AUTO-REJOIN
+   9. AUTO-REJOIN
    ============================================================ */
 $("nameInput").value = myName;
-if (CONFIGURED && myName) {
+if (myName) {
   $("joinBtn").click();
 }
 
-/* keep the countdown ticking smoothly */
 setInterval(render, 200);
 </script>
 </body>
