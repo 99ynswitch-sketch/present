@@ -3,75 +3,186 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>Present</title>
+<title>Present 🎁</title>
 <style>
   :root { color-scheme: dark; }
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body {
     margin: 0; min-height: 100dvh; display: grid; place-items: center;
-    background: #0b0d12; color: #e7e9ee; padding: 20px;
-    font: 16px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background: radial-gradient(1200px 600px at 50% -10%, #1a2030, #0b0d12 60%);
+    color: #e7e9ee; padding: 20px;
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
-  .card { width: min(560px, 100%); background: #141821; border: 1px solid #242b39;
-          border-radius: 16px; padding: 24px; }
-  h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: -.02em; }
+  .reset {
+    position: fixed; top: 14px; left: 14px; z-index: 100;
+    width: 44px; height: 44px; border-radius: 12px;
+    border: 1px solid #242b39; background: #141821; color: #8b93a7;
+    font-size: 20px; cursor: pointer; display: grid; place-items: center;
+    transition: .15s;
+  }
+  .reset:hover { color: #e7e9ee; border-color: #3a4458; }
+
+  .card {
+    width: min(580px, 100%);
+    background: #141821;
+    border: 1px solid #242b39;
+    border-radius: 18px;
+    padding: 26px;
+    box-shadow: 0 20px 60px rgba(0,0,0,.5);
+  }
+
+  h1 { margin: 0 0 6px; font-size: 24px; letter-spacing: -.02em; }
   .sub { color: #8b93a7; font-size: 14px; margin: 0 0 20px; }
-  input { width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid #2a3142;
-          background: #0e121a; color: inherit; font-size: 16px; }
-  button { width: 100%; margin-top: 12px; padding: 13px 16px; border-radius: 10px; border: 0;
-           background: #4f7cff; color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; }
-  button:disabled { opacity: .45; cursor: not-allowed; }
-  button.ghost { background: #1d2432; color: #c3cadb; font-weight: 500; }
-  .turn { text-align: center; padding: 18px 0; }
-  .big { font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
-  .count { font-variant-numeric: tabular-nums; font-size: 46px; font-weight: 700; line-height: 1.1; }
-  .muted { color: #8b93a7; font-size: 14px; }
+
+  input, .answer {
+    width: 100%; padding: 13px 14px; border-radius: 10px;
+    border: 1px solid #2a3142; background: #0e121a; color: inherit;
+    font-size: 16px; outline: none;
+  }
+  input:focus { border-color: #4f7cff; }
+
+  button.primary, button.choice {
+    width: 100%; padding: 13px 16px; border-radius: 10px; border: 0;
+    background: #4f7cff; color: #fff; font-size: 16px; font-weight: 600;
+    cursor: pointer; transition: .15s;
+  }
+  button.primary { margin-top: 12px; }
+  button.primary:disabled { opacity: .45; cursor: not-allowed; }
+  button.choice {
+    background: #1d2432; color: #e7e9ee; font-weight: 500;
+    text-align: left; margin-top: 8px;
+  }
+  button.choice:hover { background: #26304a; }
+  button.ghost {
+    width: 100%; margin-top: 14px; padding: 11px 16px; border-radius: 10px;
+    border: 1px solid #242b39; background: transparent; color: #8b93a7;
+    font-size: 14px; cursor: pointer;
+  }
+  button.ghost:hover { color: #e7e9ee; }
+
   .hide { display: none !important; }
-  .winner { text-align: center; }
-  .winner .name { font-size: clamp(32px, 9vw, 60px); font-weight: 800; letter-spacing: -.03em;
-                  background: linear-gradient(90deg, #4f7cff, #a855f7);
-                  -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+  /* game */
+  .turnbar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; margin-bottom: 18px;
+    padding: 12px 16px; border-radius: 12px;
+    background: #0e121a; border: 1px solid #242b39;
+  }
+  #turnLabel { font-weight: 600; font-size: 15px; }
+  #countdown {
+    font-variant-numeric: tabular-nums;
+    font-size: 26px; font-weight: 700; line-height: 1;
+  }
+  #countdown.low { color: #ff5c5c; }
+
+  .qnum { font-size: 12px; color: #8b93a7; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px; }
+  .qtext { font-size: 19px; font-weight: 600; margin: 0 0 16px; line-height: 1.35; }
+
+  .feedback {
+    min-height: 22px; font-size: 14px; font-weight: 600;
+    margin: 12px 0; opacity: 0; transition: opacity .2s;
+  }
+  .feedback.show { opacity: 1; }
+  .feedback.good { color: #4ade80; }
+  .feedback.bad { color: #ff6b6b; }
+
+  .waiting { text-align: center; padding: 30px 0; }
+  .spinner {
+    width: 34px; height: 34px; margin: 0 auto 16px;
+    border: 3px solid #242b39; border-top-color: #4f7cff;
+    border-radius: 50%; animation: spin 1s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
   .queue { margin-top: 16px; font-size: 13px; color: #8b93a7; }
-  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px;
-          background: #1d2432; margin: 2px 4px 2px 0; }
+  .pill {
+    display: inline-block; padding: 3px 10px; border-radius: 999px;
+    background: #1d2432; margin: 3px 5px 3px 0;
+  }
   .pill.you { background: #26325a; color: #b9c8ff; }
+  .pill.turn { background: #2a4a2a; color: #8ef0a0; }
+
+  /* winner */
+  #view-winner { text-align: center; padding: 20px 0; }
+  .crown {
+    font-size: 64px; line-height: 1;
+    animation: float 2s ease-in-out infinite;
+    filter: drop-shadow(0 0 24px rgba(255, 200, 60, .55));
+  }
+  @keyframes float {
+    0%,100% { transform: translateY(0); }
+    50% { transform: translateY(-10px); }
+  }
+  .wlabel {
+    margin: 14px 0 4px; font-size: 12px; letter-spacing: .3em;
+    color: #8b93a7; text-transform: uppercase;
+  }
+  .wname {
+    font-size: clamp(32px, 9vw, 58px); font-weight: 800;
+    letter-spacing: -.03em; line-height: 1.1;
+    background: linear-gradient(90deg, #4f7cff, #a855f7);
+    -webkit-background-clip: text; background-clip: text;
+    color: transparent;
+    word-break: break-word;
+  }
+  .wsub { color: #8b93a7; font-size: 15px; margin-top: 18px; }
+
+  /* setup */
+  .steps { padding-left: 20px; font-size: 14px; color: #c3cadb; }
+  .steps li { margin-bottom: 8px; }
+  code {
+    background: #0e121a; padding: 2px 6px; border-radius: 5px;
+    font-size: 13px; color: #b9c8ff;
+  }
 </style>
 </head>
 <body>
+
+<button id="resetBtn" class="reset" title="Reset game (code 1111)">⟲</button>
+
 <div class="card">
 
-  <!-- ---------- JOIN ---------- -->
+  <!-- SETUP -->
+  <div id="view-setup" class="hide">
+    <h1>⚙️ Firebase setup needed</h1>
+    <p class="sub">This game needs a free Firebase Realtime Database to sync devices.</p>
+    <ol class="steps">
+      <li>Go to <b>console.firebase.google.com</b> and create a project.</li>
+      <li>Build → <b>Realtime Database</b> → Create → start in <b>test mode</b>.</li>
+      <li>Project settings ⚙ → <b>Your apps</b> → Web app → copy the config.</li>
+      <li>Paste it into <code>firebaseConfig</code> at the top of the script.</li>
+      <li>Save and reload this page.</li>
+    </ol>
+  </div>
+
+  <!-- JOIN -->
   <div id="view-join">
-    <h1>Present</h1>
-    <p class="sub">Pick a username to enter the queue.</p>
+    <h1>Present 🎁</h1>
+    <p class="sub">Enter a username to join the queue.</p>
     <input id="nameInput" placeholder="Username" maxlength="24" autocomplete="off" />
-    <button id="joinBtn">Join</button>
+    <button id="joinBtn" class="primary">Join game</button>
+    <p id="joinErr" class="feedback bad"></p>
   </div>
 
-  <!-- ---------- GAME ---------- -->
+  <!-- GAME -->
   <div id="view-game" class="hide">
-    <h1>Present</h1>
-    <p class="sub" id="playersLine"></p>
-
-    <div class="turn">
-      <div id="turnLabel" class="big">Waiting…</div>
-      <div id="countdown" class="count">30</div>
-      <div class="muted" id="turnHint">seconds left</div>
+    <div class="turnbar">
+      <span id="turnLabel">…</span>
+      <span id="countdown">30</span>
     </div>
-
-    <!-- ▼▼ Your game goes here ▼▼ -->
-    <button id="winBtn" disabled>I won! 🏆</button>
-    <!-- ▲▲ Your game goes here ▲▲ -->
-
-    <button id="leaveBtn" class="ghost">Leave</button>
+    <div id="questionArea"></div>
+    <div id="feedback" class="feedback"></div>
     <div class="queue" id="queueLine"></div>
+    <button id="leaveBtn" class="ghost">Leave game</button>
   </div>
 
-  <!-- ---------- WINNER ---------- -->
-  <div id="view-winner" class="hide winner">
-    <p class="sub">Game over</p>
-    <div class="name" id="winnerName">—</div>
-    <p class="muted">wins 🏆</p>
+  <!-- WINNER -->
+  <div id="view-winner" class="hide">
+    <div class="crown">👑</div>
+    <p class="wlabel">Winner</p>
+    <div class="wname" id="winnerName">—</div>
+    <p class="wsub">🎄 Merry Christmas 🎄</p>
   </div>
 
 </div>
@@ -79,10 +190,13 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
-  getDatabase, ref, set, update, remove, onValue, onDisconnect, runTransaction, serverTimestamp
+  getDatabase, ref, set, remove, onValue, onDisconnect,
+  runTransaction, get
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
-/* ======================= CONFIG ======================= */
+/* ============================================================
+   1. PASTE YOUR FIREBASE CONFIG HERE
+   ============================================================ */
 const firebaseConfig = {
   apiKey:            "YOUR_API_KEY",
   authDomain:        "YOUR_PROJECT.firebaseapp.com",
@@ -93,15 +207,67 @@ const firebaseConfig = {
   appId:             "1:000000000000:web:xxxxxxxxxxxx"
 };
 
-const TURN_MS = 30_000;
+const TURN_MS    = 30_000;
+const RESET_CODE = "1111";
 
-const app = initializeApp(firebaseConfig);
-const db  = getDatabase(app);
-const stateRef   = ref(db, "state");
-const playersRef = ref(db, "players");
+/* ============================================================
+   2. QUESTIONS
+   ============================================================ */
+const QUESTIONS = [
+  {
+    text: "What day is it?",
+    type: "choice",
+    options: ["Christmas", "Dec 25th"],
+    correct: ["Christmas", "Dec 25th"]        // both are right
+  },
+  {
+    text: "Is Christmas about Jesus or presents?",
+    type: "choice",
+    options: ["Jesus", "Presents"],
+    correct: ["Jesus"]
+  },
+  {
+    text: "Take a guess — who made this present?",
+    type: "choice",
+    options: ["Christian", "Mio", "Zayden"],
+    correct: ["Christian"]
+  },
+  {
+    text: "Wow, pick an animal 🐾",
+    type: "text",
+    any: true,                                  // no wrong answer
+    placeholder: "Type any animal…"
+  },
+  {
+    text: "⚠️ This present is not recommended or useful for anyone under 18 — but you can still win it.",
+    type: "choice",
+    options: ["Ok I want it", "Ok I'll leave"],
+    correct: ["Ok I want it"]
+  },
+  {
+    text: "Without using a calculator: what is 1 - 1 + 1 - 3?",
+    type: "text",
+    correct: ["-2"],
+    placeholder: "Type your answer…"
+  },
+  {
+    text: "What has many teeth but can't bite?",
+    type: "choice",
+    options: ["A comb", "A fork", "A zipper", "A saw", "A rake"],
+    correct: ["A comb"]
+  }
+];
+
+/* ============================================================
+   3. HELPERS
+   ============================================================ */
 const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-/* ======================= IDENTITY ======================= */
+const CONFIGURED = !JSON.stringify(firebaseConfig).includes("YOUR_");
+
+/* device identity (persists across reloads) */
 const deviceId = (() => {
   let id = localStorage.getItem("present:deviceId");
   if (!id) {
@@ -112,29 +278,53 @@ const deviceId = (() => {
   return id;
 })();
 
-let myName = localStorage.getItem("present:name") || "";
-let joined = false;
+let myName   = localStorage.getItem("present:name") || "";
+let joined   = false;
+let myLevel  = 0;
+let lastQKey = null;
+let answering = false;
+let advancing = false;
+let flashTimer = null;
 
-/* ======================= SERVER CLOCK ======================= */
+let app, db, stateRef, playersRef, myProgressRef;
+let state = null;
+let players = {};
 let serverOffset = 0;
-onValue(ref(db, ".info/serverTimeOffset"), (s) => { serverOffset = s.val() || 0; });
+
+/* ============================================================
+   4. FIREBASE INIT
+   ============================================================ */
+if (CONFIGURED) {
+  app = initializeApp(firebaseConfig);
+  db  = getDatabase(app);
+
+  stateRef      = ref(db, "state");
+  playersRef    = ref(db, "players");
+  myProgressRef = ref(db, `progress/${deviceId}`);
+
+  onValue(ref(db, ".info/serverTimeOffset"), (s) => { serverOffset = s.val() || 0; });
+  onValue(stateRef,   (s) => { state   = s.val();        render(); });
+  onValue(playersRef, (s) => { players = s.val() || {};  render(); });
+  onValue(myProgressRef, (s) => { myLevel = s.val()?.level ?? 0; render(); });
+
+  onValue(ref(db, ".info/connected"), (snap) => {
+    if (snap.val() === true && joined) {
+      set(ref(db, `players/${deviceId}/online`), true);
+      onDisconnect(ref(db, `players/${deviceId}/online`)).set(false);
+    }
+  });
+} else {
+  $("view-setup").classList.remove("hide");
+  $("view-join").classList.add("hide");
+}
+
 const now = () => Date.now() + serverOffset;
 
-/* ======================= LIVE STATE ======================= */
-let state   = null;
-let players = {};
-
-onValue(stateRef,   (s) => { state = s.val(); render(); });
-onValue(playersRef, (s) => { players = s.val() || {}; render(); });
-
-/* ======================= JOIN ======================= */
+/* ============================================================
+   5. JOIN / LEAVE
+   ============================================================ */
 async function join(name) {
-  await set(ref(db, `players/${deviceId}`), {
-    name,
-    online: true,
-    joinedAt: serverTimestamp()
-  });
-
+  await set(ref(db, `players/${deviceId}`), { name, online: true, joinedAt: now() });
   onDisconnect(ref(db, `players/${deviceId}/online`)).set(false);
 
   await runTransaction(stateRef, (cur) => {
@@ -142,8 +332,8 @@ async function join(name) {
     if (!cur) {
       return { order: [deviceId], turnIndex: 0, turnEndsAt: t + TURN_MS, winner: null };
     }
-    if (cur.winner) return;                     // game over → abort, no write
-    const order = Array.isArray(cur.order) ? cur.order : [];
+    if (cur.winner) return;                    // abort — game is over
+    const order = Array.isArray(cur.order) ? [...cur.order] : [];
     if (!order.includes(deviceId)) order.push(deviceId);
     const next = { ...cur, order };
     if (order.length === 1) { next.turnIndex = 0; next.turnEndsAt = t + TURN_MS; }
@@ -151,39 +341,51 @@ async function join(name) {
   });
 
   joined = true;
+  lastQKey = null;
   render();
 }
 
 $("joinBtn").addEventListener("click", async () => {
+  if (!CONFIGURED) return;
   const raw = $("nameInput").value.trim().slice(0, 24);
   myName = raw || ("Player-" + deviceId.slice(0, 4));
   localStorage.setItem("present:name", myName);
   $("joinBtn").disabled = true;
+  $("joinErr").textContent = "";
   try {
     await join(myName);
   } catch (e) {
     console.error(e);
-    alert("Could not join: " + e.message);
+    $("joinErr").textContent = "Could not join: " + (e.message || e);
     $("joinBtn").disabled = false;
   }
 });
 
-$("nameInput").value = myName;
-if (myName) $("joinBtn").click();   // auto-rejoin on reload
+$("leaveBtn").addEventListener("click", async () => {
+  if (!CONFIGURED) return;
+  await runTransaction(stateRef, (cur) => {
+    if (!cur) return cur;
+    if (cur.winner) return cur;
+    const order = (cur.order || []).filter((id) => id !== deviceId);
+    let idx = cur.turnIndex ?? 0;
+    if (idx >= order.length) idx = 0;
+    return { ...cur, order, turnIndex: idx, turnEndsAt: now() + TURN_MS };
+  });
+  await remove(ref(db, `players/${deviceId}`));
+  await remove(myProgressRef);
 
-/* ======================= RECONNECT ======================= */
-onValue(ref(db, ".info/connected"), (snap) => {
-  if (snap.val() === true && joined) {
-    set(ref(db, `players/${deviceId}/online`), true);
-    onDisconnect(ref(db, `players/${deviceId}/online`)).set(false);
-  }
+  joined = false; myLevel = 0; lastQKey = null;
+  localStorage.removeItem("present:name");
+  $("nameInput").value = "";
+  $("joinBtn").disabled = false;
+  render();
 });
 
-/* ======================= TURN LOOP ======================= */
-let advancing = false;
-
+/* ============================================================
+   6. TURN LOOP
+   ============================================================ */
 setInterval(() => {
-  if (!joined || !state || state.winner) return;
+  if (!CONFIGURED || !joined || !state || state.winner) return;
   if (now() >= (state.turnEndsAt || 0)) advanceTurn();
 }, 250);
 
@@ -191,62 +393,96 @@ async function advanceTurn() {
   if (advancing) return;
   advancing = true;
   try {
-    const active = (state.order || []).filter((id) => players[id]?.online !== false);
-    const order  = active.length ? active : (state.order || []);
-
     await runTransaction(stateRef, (cur) => {
-      if (!cur) return cur;
-      if (cur.winner) return;                       // aborted
-      if (now() < (cur.turnEndsAt || 0)) return cur; // someone else advanced
-      const nextIndex = order.length ? ((cur.turnIndex + 1) % order.length) : 0;
-      return { ...cur, order, turnIndex: nextIndex, turnEndsAt: now() + TURN_MS };
+      if (!cur || cur.winner) return;              // abort
+      if (now() < (cur.turnEndsAt || 0)) return;   // someone else advanced
+      const order = cur.order || [];
+      if (!order.length) return { ...cur, turnIndex: 0, turnEndsAt: now() + TURN_MS };
+
+      let nextIdx = cur.turnIndex ?? 0;
+      for (let step = 1; step <= order.length; step++) {
+        const i = ((cur.turnIndex ?? 0) + step) % order.length;
+        if (players[order[i]]?.online !== false) { nextIdx = i; break; }
+      }
+      return { ...cur, turnIndex: nextIdx, turnEndsAt: now() + TURN_MS };
     });
   } finally {
     advancing = false;
   }
 }
 
-/* ======================= WIN ======================= */
-async function claimWin() {
-  const res = await runTransaction(stateRef, (cur) => {
-    if (!cur) return cur;
-    if (cur.winner) return;                         // already won → abort
-    const current = cur.order?.[cur.turnIndex];
-    if (current !== deviceId) return;               // not your turn → abort
-    return { ...cur, winner: { id: deviceId, name: myName, at: now() } };
-  });
-  return res.committed;
+function isMyTurnNow() {
+  if (!state || state.winner) return false;
+  const order = state.order || [];
+  if (!order.length) return false;
+  const idx = (state.turnIndex ?? 0) % order.length;
+  return order[idx] === deviceId;
 }
 
-$("winBtn").addEventListener("click", async () => {
-  $("winBtn").disabled = true;
-  const ok = await claimWin();
-  if (!ok) render();
-});
+/* ============================================================
+   7. ANSWERING
+   ============================================================ */
+function checkAnswer(q, raw) {
+  const val = String(raw ?? "").trim();
+  if (!val) return false;
 
-/* ======================= LEAVE ======================= */
-$("leaveBtn").addEventListener("click", async () => {
+  if (q.type === "text") {
+    if (q.any) return true;
+    const norm = val.toLowerCase().replace(/\s+/g, "").replace(/[−–—]/g, "-");
+    return (q.correct || []).some((c) =>
+      norm === String(c).toLowerCase().replace(/\s+/g, "").replace(/[−–—]/g, "-"));
+  }
+  return (q.correct || []).includes(val);
+}
+
+async function handleAnswer(raw) {
+  if (answering) return;
+  if (!isMyTurnNow()) { flash("It's not your turn!", "bad"); return; }
+
+  const q = QUESTIONS[myLevel];
+  if (!q) return;
+
+  if (!checkAnswer(q, raw)) {
+    flash("❌ Not quite — try again!", "bad");
+    return;
+  }
+
+  answering = true;
+  flash("✅ Correct!", "good");
+
+  await new Promise((r) => setTimeout(r, 650));   // brief pause for the flash
+
+  const newLevel = myLevel + 1;
+  await set(myProgressRef, { level: newLevel, name: myName });
+  answering = false;
+
+  if (newLevel >= QUESTIONS.length) {
+    await claimWin();
+  }
+}
+
+async function claimWin() {
   await runTransaction(stateRef, (cur) => {
-    if (!cur || cur.winner) return cur;
-    const order = (cur.order || []).filter((id) => id !== deviceId);
-    let idx = cur.turnIndex;
-    if (idx >= order.length) idx = 0;
-    return { ...cur, order, turnIndex: idx, turnEndsAt: now() + TURN_MS };
+    if (!cur) return cur;
+    if (cur.winner) return;                      // abort — someone already won
+    return { ...cur, winner: { id: deviceId, name: myName, at: now() } };
   });
-  await remove(ref(db, `players/${deviceId}`));
-  joined = false;
-  localStorage.removeItem("present:name");
-  $("nameInput").value = "";
-  $("joinBtn").disabled = false;
-  $("view-game").classList.add("hide");
-  $("view-join").classList.remove("hide");
-});
+}
 
-/* ======================= RENDER ======================= */
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
-  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+/* ============================================================
+   8. RENDER
+   ============================================================ */
+function flash(msg, type) {
+  const el = $("feedback");
+  el.textContent = msg;
+  el.className = "feedback show " + type;
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => { el.className = "feedback"; }, 1800);
+}
 
 function render() {
+  if (!CONFIGURED) return;
+
   const won = state?.winner;
 
   $("view-join").classList.toggle("hide", joined || !!won);
@@ -260,27 +496,125 @@ function render() {
   if (!joined) return;
 
   const order = state?.order || [];
-  const currentId = order[state?.turnIndex ?? 0];
+  const idx = order.length ? (state?.turnIndex ?? 0) % order.length : 0;
+  const currentId = order[idx];
   const currentName = players[currentId]?.name || "—";
-  const isMyTurn = currentId === deviceId;
+  const myTurn = currentId === deviceId;
 
-  $("turnLabel").textContent = isMyTurn ? "YOUR TURN" : `${currentName}'s turn`;
-  $("turnHint").textContent  = isMyTurn ? "seconds left — make your move" : "seconds left";
-  $("winBtn").disabled = !isMyTurn;
+  $("turnLabel").textContent = myTurn
+    ? "🟢 YOUR TURN"
+    : `⏳ ${currentName}'s turn`;
 
   const msLeft = Math.max(0, (state?.turnEndsAt || 0) - now());
-  $("countdown").textContent = Math.ceil(msLeft / 1000);
+  const cd = $("countdown");
+  cd.textContent = Math.ceil(msLeft / 1000);
+  cd.classList.toggle("low", msLeft <= 5000 && myTurn);
 
-  $("playersLine").textContent =
-    `${order.length} player${order.length === 1 ? "" : "s"} in the queue`;
+  $("queueLine").innerHTML = "Queue: " + order.map((id) => {
+    const cls = id === deviceId ? "pill you" : (id === currentId ? "pill turn" : "pill");
+    return `<span class="${cls}">${esc(players[id]?.name || "?")}${
+      id === deviceId ? " (you)" : ""}</span>`;
+  }).join("");
 
-  $("queueLine").innerHTML = "Queue: " + order.map((id) =>
-    `<span class="pill${id === deviceId ? " you" : ""}">${
-      esc(players[id]?.name || "?")}${id === deviceId ? " (you)" : ""}</span>`
-  ).join("");
+  const key = `${myLevel}|${myTurn}|${currentId}`;
+  if (key !== lastQKey) {
+    lastQKey = key;
+    renderQuestion(myTurn, currentName);
+  }
 }
 
-// keep the countdown ticking
+function renderQuestion(myTurn, currentName) {
+  const area = $("questionArea");
+  const q = QUESTIONS[myLevel];
+
+  if (!q) {
+    area.innerHTML = `<p class="sub" style="margin:0">You finished all the questions! 🎉</p>`;
+    return;
+  }
+
+  if (!myTurn) {
+    area.innerHTML = `
+      <div class="waiting">
+        <div class="spinner"></div>
+        <p>Waiting for <b>${esc(currentName)}</b>'s turn…</p>
+        <p class="sub" style="margin:0">You get 30 seconds when it's your turn.</p>
+      </div>`;
+    return;
+  }
+
+  let html = `<div class="qnum">Question ${myLevel + 1} of ${QUESTIONS.length}</div>
+              <p class="qtext">${esc(q.text)}</p>`;
+
+  if (q.type === "choice") {
+    html += `<div class="choices">` +
+      q.options.map((opt) =>
+        `<button class="choice" data-opt="${esc(opt)}">${esc(opt)}</button>`).join("") +
+      `</div>`;
+  } else {
+    html += `<input id="answerInput" class="answer"
+               placeholder="${esc(q.placeholder || "Type your answer…")}"
+               autocomplete="off" autocapitalize="off" spellcheck="false" />
+             <button id="submitBtn" class="primary">Submit</button>`;
+  }
+
+  area.innerHTML = html;
+
+  area.querySelectorAll(".choice").forEach((btn) => {
+    btn.addEventListener("click", () => handleAnswer(btn.dataset.opt));
+  });
+
+  if (q.type === "text") {
+    const inp = $("answerInput");
+    $("submitBtn").addEventListener("click", () => handleAnswer(inp.value));
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); handleAnswer(inp.value); }
+    });
+    setTimeout(() => inp.focus(), 60);
+  }
+}
+
+/* ============================================================
+   9. RESET (code 1111)
+   ============================================================ */
+$("resetBtn").addEventListener("click", async () => {
+  if (!CONFIGURED) { alert("Firebase is not configured yet."); return; }
+  const code = prompt("Enter reset code:");
+  if (code === null) return;
+  if (code.trim() !== RESET_CODE) { alert("Wrong code."); return; }
+  await resetGame();
+});
+
+async function resetGame() {
+  const [ps, ss] = await Promise.all([get(playersRef), get(stateRef)]);
+  const pl = ps.val() || {};
+  const cur = ss.val() || {};
+
+  const order = (cur.order || []).filter((id) => pl[id]);
+  Object.keys(pl).forEach((id) => { if (!order.includes(id)) order.push(id); });
+
+  await set(stateRef, {
+    order,
+    turnIndex: 0,
+    turnEndsAt: now() + TURN_MS,
+    winner: null
+  });
+
+  await remove(ref(db, "progress"));
+
+  lastQKey = null;
+  myLevel = 0;
+  render();
+}
+
+/* ============================================================
+   10. AUTO-REJOIN
+   ============================================================ */
+$("nameInput").value = myName;
+if (CONFIGURED && myName) {
+  $("joinBtn").click();
+}
+
+/* keep the countdown ticking smoothly */
 setInterval(render, 200);
 </script>
 </body>
